@@ -773,6 +773,7 @@ async function chromaStart(){
  chroma.hb=setInterval(()=>chFetch(chroma.uri+'/heartbeat','PUT').catch(()=>{}),5000);
  chroma.loop=setInterval(chromaFrame,50);
  $('status').textContent='Razer Chroma synced to your lyrics';
+ if(!store.get('ll_chroma_kb'))chromaSheet();
 }
 function chromaStop(keepPref){
  clearInterval(chroma.hb);clearInterval(chroma.loop);
@@ -781,7 +782,17 @@ function chromaStop(keepPref){
  if(!keepPref)store.del('ll_chroma');
 }
 const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
-$('chroma').onclick=()=>chroma.on?(chromaStop(),$('status').textContent='Razer Chroma off'):chromaStart();
+$('chroma').onclick=()=>chroma.on?chromaSheet():chromaStart();
+// keyboard layout: Razer maps every keyboard onto a full-size 22-column grid, a 60% board (Huntsman Mini) only uses columns 1-14
+function chromaSheet(){
+ const kb=store.get('ll_chroma_kb')||'full';
+ openSheet(`<h3>Razer Chroma</h3><p class="sub">Pick your keyboard so the lyric fill runs edge to edge.</p>
+  <div class="srow" style="margin-top:0"><div class="seg" id="chkb"><button data-k="full" class="${kb==='full'?'on':''}">Full-size / TKL</button><button data-k="mini" class="${kb==='mini'?'on':''}">60% (Huntsman Mini)</button></div></div>
+  <div class="srow"><button class="sbtn" id="choff">Turn lights off</button><button class="sbtn pri" id="chdone" style="margin-left:auto">Done</button></div>`);
+ $('chkb').querySelectorAll('button').forEach(b=>b.onclick=()=>{store.set('ll_chroma_kb',b.dataset.k);$('chkb').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));chroma.trackAt=performance.now()});
+ $('choff').onclick=()=>{chromaStop();closeSheet();$('status').textContent='Razer Chroma off'};
+ $('chdone').onclick=closeSheet;
+}
 addEventListener('pagehide',()=>{if(chroma.uri)fetch(chroma.uri,{method:'DELETE',keepalive:true}).catch(()=>{})});
 if(store.get('ll_chroma')==='1'&&/Windows/i.test(navigator.userAgent))setTimeout(chromaStart,1200);
 
@@ -805,8 +816,8 @@ function chromaFrame(){
  const k=reduce?0:kick,sweepT=(tf-chroma.lineAt)/450,trackT=(tf-chroma.trackAt)/900;
  const breathe=.08+.06*Math.sin(tf/900);
  // keyboard: 6 rows x 22 columns
- const kb=[];
- for(let r=0;r<6;r++){const row=[];for(let c=0;c<22;c++){const x=c/21;
+ const kb=[],mini=store.get('ll_chroma_kb')==='mini';
+ for(let r=0;r<6;r++){const row=[];for(let c=0;c<22;c++){const x=mini?Math.max(0,Math.min(1,(c-1)/13)):c/21;
   let col=mixC(A,B,x),lv;
   if(!playing)lv=breathe;
   else if(sung){lv=.22+k*.35;if(x<=p){lv=.85+k*.15;col=mixC(col,W,.12)}else if(x-p<.06)lv=.5}   // lyric fill
