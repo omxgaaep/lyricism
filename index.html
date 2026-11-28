@@ -518,6 +518,7 @@ body.is-guest .guestbar{transform:translate(-50%,0)}
   <button class="db tip" id="shareBtn" data-tip="Share" aria-label="Share"><svg viewBox="0 0 24 24"><path d="M8.5 9H7a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V11a2 2 0 0 0-2-2h-1.5M12 3.5v11M8.5 7 12 3.5 15.5 7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <button class="db tip" id="styleBtn" data-tip="Style  0–9" aria-label="Lyric style"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
   <button class="db tip" id="romBtn" data-tip="Romanise lyrics  R" aria-label="Romanise lyrics" hidden><svg viewBox="0 0 24 24"><text x="2.5" y="11" font-size="9.5" font-weight="700" fill="currentColor" font-family="sans-serif">あ</text><text x="12" y="20.5" font-size="10" font-weight="800" fill="currentColor" font-family="sans-serif">a</text><path d="M13 6.5h6m-2-2 2 2-2 2" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button class="db tip" id="chroma" data-tip="Razer Chroma lights" aria-label="Razer Chroma lights" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M7.5 14h9"/></svg></button>
   <button class="db tip" id="beat" data-tip="Beat sync" aria-label="Beat sync"><svg viewBox="0 0 24 24"><path d="M3 12h1.5M7 8v8M10.5 5v14M14 9v6M17.5 6.5v11M21 12h-.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg></button>
   <div class="step tip" data-tip="Lyric timing"><button id="offM" aria-label="Lyrics earlier">−</button><span id="offV">0.00s</span><button id="offP" aria-label="Lyrics later">+</button></div>
   <button class="db tip" id="demo" data-tip="Demo song" aria-label="Demo song"><svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="17.5" cy="16" r="2.5" fill="currentColor"/></svg></button>
@@ -748,6 +749,82 @@ function neon(t){
  rig.style.setProperty('--glow',(beat.an?.35+beat.lvl*.6+kick*.9:.75+kick*.5).toFixed(3));
 }
 
+
+/* ---------- Razer Chroma (Windows + Razer Synapse) ----------
+   Lights follow the song: album colours across the keyboard, keys fill left to right with the
+   word-by-word lyric highlight, a sweep on every new line, pulses from beat sync, a breathe when paused. */
+const chroma={uri:null,hb:null,loop:null,busy:{},on:false,n:0,lastIdx:-2,lineAt:0,trackId:null,trackAt:0};
+const CH_HOSTS=['http://localhost:54235/razer/chromasdk','https://chromasdk.io:54236/razer/chromasdk'];
+if(/Windows/i.test(navigator.userAgent))$('chroma').hidden=false;
+function chFetch(url,method,body,ms=6000){
+ const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
+ return fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:ac.signal}).finally(()=>clearTimeout(t));
+}
+async function chromaStart(){
+ $('status').textContent='Connecting to Razer Chroma… (allow access if Chrome asks)';
+ const init={title:'Lyricism',description:'Lights that follow your lyrics',author:{name:'omxgaaep',contact:'https://omxgaaep.github.io/lyricism/'},
+  device_supported:['keyboard','mouse','mousepad','headset','keypad','chromalink'],category:'application'};
+ let uri=null;
+ for(const h of CH_HOSTS){try{const r=await chFetch(h,'POST',init,25000);const d=await r.json();if(d.uri){uri=d.uri;break}}catch(e){}}
+ if(!uri){$('status').textContent='Couldn\'t reach Razer Chroma. Open Razer Synapse, turn on Chroma Apps (Connect), then try again';chromaStop(true);return}
+ chroma.uri=uri;chroma.on=true;$('chroma').classList.add('on');store.set('ll_chroma','1');
+ await sleepMs(900);   // the SDK needs a moment before it takes effects
+ if(!chroma.on)return;
+ chroma.hb=setInterval(()=>chFetch(chroma.uri+'/heartbeat','PUT').catch(()=>{}),5000);
+ chroma.loop=setInterval(chromaFrame,50);
+ $('status').textContent='Razer Chroma synced to your lyrics';
+}
+function chromaStop(keepPref){
+ clearInterval(chroma.hb);clearInterval(chroma.loop);
+ if(chroma.uri)fetch(chroma.uri,{method:'DELETE',keepalive:true}).catch(()=>{});
+ Object.assign(chroma,{uri:null,on:false,busy:{}});$('chroma').classList.remove('on');
+ if(!keepPref)store.del('ll_chroma');
+}
+const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
+$('chroma').onclick=()=>chroma.on?(chromaStop(),$('status').textContent='Razer Chroma off'):chromaStart();
+addEventListener('pagehide',()=>{if(chroma.uri)fetch(chroma.uri,{method:'DELETE',keepalive:true}).catch(()=>{})});
+if(store.get('ll_chroma')==='1'&&/Windows/i.test(navigator.userAgent))setTimeout(chromaStart,1200);
+
+const css0=getComputedStyle(document.documentElement);
+function chCol(v,fb){const m=String(v).match(/(\d+)\D+(\d+)\D+(\d+)/);if(!m)return fb;
+ let c=[+m[1],+m[2],+m[3]];const g=(c[0]+c[1]+c[2])/3;c=c.map(x=>x+(x-g)*.5);   // LEDs wash colours out: push saturation
+ const mx=Math.max(...c,1);return c.map(x=>Math.max(0,x)*255/mx)}                // and full brightness; we dim with "k" below
+const bgr=(c,k)=>{const f=x=>Math.max(0,Math.min(255,Math.round(x*k)));return (f(c[2])<<16)|(f(c[1])<<8)|f(c[0])};
+const mixC=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+function chSend(dev,body){if(chroma.busy[dev]||!chroma.uri)return;chroma.busy[dev]=1;
+ chFetch(chroma.uri+'/'+dev,'PUT',body,2000).catch(()=>{}).finally(()=>{chroma.busy[dev]=0})}
+function chromaFrame(){
+ if(!chroma.uri)return;
+ const tf=performance.now(),A=chCol(css0.getPropertyValue('--a'),[255,43,214]),B=chCol(css0.getPropertyValue('--b'),[122,60,255]),W=[255,255,255];
+ const ms=Math.min(now(),track.dur||Infinity),t=ms+offset;
+ let idx=-1;for(let i=0;i<lines.length;i++){if(lines[i].t<=t)idx=i;else break}
+ if(idx!==chroma.lastIdx){if(idx>=0&&lines[idx].text&&base.playing)chroma.lineAt=tf;chroma.lastIdx=idx}
+ if(track.id!==chroma.trackId){chroma.trackId=track.id;chroma.trackAt=tf}
+ const playing=base.playing,sung=idx>=0&&lines[idx]?.text&&!plain;
+ let p=0;if(sung){const ps=lineP(t,idx);p=ps.length?ps.reduce((a,b)=>a+(b??1),0)/ps.length:1}
+ const k=reduce?0:kick,sweepT=(tf-chroma.lineAt)/450,trackT=(tf-chroma.trackAt)/900;
+ const breathe=.08+.06*Math.sin(tf/900);
+ // keyboard: 6 rows x 22 columns
+ const kb=[];
+ for(let r=0;r<6;r++){const row=[];for(let c=0;c<22;c++){const x=c/21;
+  let col=mixC(A,B,x),lv;
+  if(!playing)lv=breathe;
+  else if(sung){lv=.22+k*.35;if(x<=p){lv=.85+k*.15;col=mixC(col,W,.12)}else if(x-p<.06)lv=.5}   // lyric fill
+  else{const w=.5+.5*Math.sin(x*6-tf/500+r*.4);lv=.15+.3*w+k*.5;col=mixC(A,B,(x+tf/4000)%1)}      // instrumental: drifting wave
+  if(playing&&sweepT<1){const d=Math.abs(x-sweepT*1.2+.1);if(d<.12){const a=1-d/.12;col=mixC(col,W,.6*a);lv=Math.max(lv,a)}}  // new-line sweep
+  if(trackT<1){const d=Math.abs(x-trackT*1.3+.15);if(d<.2){const a=1-d/.2;col=mixC(col,W,.8*a);lv=Math.max(lv,a)}}             // new song
+  row.push(bgr(col,Math.min(1,lv)))}kb.push(row)}
+ chSend('keyboard',{effect:'CHROMA_CUSTOM',param:kb});
+ // mouse: 9 rows x 7 columns, fills bottom to top with the line
+ const ms9=[];for(let r=0;r<9;r++){const y=1-r/8,row=[];for(let c=0;c<7;c++){let lv,col=mixC(A,B,y);
+  if(!playing)lv=breathe;else if(sung)lv=y<=p?.9+k*.1:.2+k*.4;else lv=.25+.25*Math.sin(y*5-tf/450)+k*.5;
+  if(playing&&sweepT<1)lv=Math.max(lv,(1-sweepT)*.9);row.push(bgr(col,Math.min(1,lv)))}ms9.push(row)}
+ chSend('mouse',{effect:'CHROMA_CUSTOM2',param:ms9});
+ // everything else (mousepad, headset, Chroma-linked gear): a softer version
+ if(++chroma.n%3===0){const lv=playing?Math.min(1,.35+k*.6+(sweepT<1?(1-sweepT)*.4:0)):breathe,strip=n=>Array.from({length:n},(_,i)=>bgr(mixC(A,B,i/(n-1)),lv));
+  chSend('mousepad',{effect:'CHROMA_CUSTOM',param:strip(15)});chSend('headset',{effect:'CHROMA_CUSTOM',param:strip(5)});
+  chSend('chromalink',{effect:'CHROMA_CUSTOM',param:strip(5)});chSend('keypad',{effect:'CHROMA_CUSTOM',param:Array.from({length:4},()=>strip(5))})}
+}
 
 /* ---------- lyric styles ---------- */
 let styleChoice=store.get('ll_style')||'player';
