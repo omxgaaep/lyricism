@@ -795,7 +795,7 @@ function chromaSheet(){
  $('choff').onclick=()=>{chromaStop();closeSheet();$('status').textContent='Razer Chroma off'};
  $('chdone').onclick=closeSheet;
  const diag=()=>{const el=$('chdiag');if(!el||!$('sheet').classList.contains('open'))return clearInterval(chroma.dt);
-  el.innerHTML=`Connected: ${esc(chroma.uri||'no')}<br>SDK: ${esc(chroma.ver?JSON.stringify(chroma.ver):'?')}<br>Init: ${esc(JSON.stringify(chroma.init||{}))}<br>Keyboard: ${esc(chroma.res.keyboard??'–')} · Mouse: ${esc(chroma.res.mouse??'–')} <span style="opacity:.7">(0 = OK)</span>`};
+  el.innerHTML=`Connected: ${esc(chroma.uri||'no')}<br>SDK: ${esc(chroma.ver?JSON.stringify(chroma.ver):'?')}<br>Init: ${esc(JSON.stringify(chroma.init||{}))}<br>Keyboard: ${esc(String(chroma.res.keyboard??'–'))} · Mouse: ${esc(String(chroma.res.mouse??'–'))} <span style="opacity:.7">(0 = OK)</span>`};
  clearInterval(chroma.dt);chroma.dt=setInterval(diag,500);diag();
 }
 addEventListener('pagehide',()=>{if(chroma.uri)fetch(chroma.uri,{method:'DELETE',keepalive:true}).catch(()=>{})});
