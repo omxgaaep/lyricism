@@ -753,7 +753,7 @@ function neon(t){
 /* ---------- Razer Chroma (Windows + Razer Synapse) ----------
    Lights follow the song: album colours across the keyboard, keys fill left to right with the
    word-by-word lyric highlight, a sweep on every new line, pulses from beat sync, a breathe when paused. */
-const chroma={uri:null,hb:null,loop:null,busy:{},on:false,n:0,lastIdx:-2,lineAt:0,trackId:null,trackAt:0};
+const chroma={res:{},host:'',ver:null,uri:null,hb:null,loop:null,busy:{},on:false,n:0,lastIdx:-2,lineAt:0,trackId:null,trackAt:0};
 const CH_HOSTS=['http://localhost:54235/razer/chromasdk','https://chromasdk.io:54236/razer/chromasdk'];
 if(/Windows/i.test(navigator.userAgent))$('chroma').hidden=false;
 function chFetch(url,method,body,ms=6000){
@@ -765,7 +765,8 @@ async function chromaStart(){
  const init={title:'Lyricism',description:'Lights that follow your lyrics',author:{name:'omxgaaep',contact:'https://omxgaaep.github.io/lyricism/'},
   device_supported:['keyboard','mouse','mousepad','headset','keypad','chromalink'],category:'application'};
  let uri=null;
- for(const h of CH_HOSTS){try{const r=await chFetch(h,'POST',init,25000);const d=await r.json();if(d.uri){uri=d.uri;break}}catch(e){}}
+ for(const h of CH_HOSTS){try{const r=await chFetch(h,'POST',init,25000);const d=await r.json();if(d.uri){uri=d.uri;chroma.host=h;chroma.init=d;break}}catch(e){}}
+ if(chroma.host)chFetch(chroma.host,'GET',null,5000).then(r=>r.json()).then(v=>chroma.ver=v).catch(()=>{});
  if(!uri){$('status').textContent='Couldn\'t reach Razer Chroma. Open Razer Synapse, turn on Chroma Apps (Connect), then try again';chromaStop(true);return}
  chroma.uri=uri;chroma.on=true;$('chroma').classList.add('on');store.set('ll_chroma','1');
  await sleepMs(900);   // the SDK needs a moment before it takes effects
@@ -788,10 +789,14 @@ function chromaSheet(){
  const kb=store.get('ll_chroma_kb')||'full';
  openSheet(`<h3>Razer Chroma</h3><p class="sub">Pick your keyboard so the lyric fill runs edge to edge.</p>
   <div class="srow" style="margin-top:0"><div class="seg" id="chkb"><button data-k="full" class="${kb==='full'?'on':''}">Full-size / TKL</button><button data-k="mini" class="${kb==='mini'?'on':''}">60% (Huntsman Mini)</button></div></div>
+  <p class="sub" id="chdiag" style="font:11px/1.5 ui-monospace,Consolas,monospace;opacity:.6;margin:12px 0 0;word-break:break-all"></p>
   <div class="srow"><button class="sbtn" id="choff">Turn lights off</button><button class="sbtn pri" id="chdone" style="margin-left:auto">Done</button></div>`);
  $('chkb').querySelectorAll('button').forEach(b=>b.onclick=()=>{store.set('ll_chroma_kb',b.dataset.k);$('chkb').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));chroma.trackAt=performance.now()});
  $('choff').onclick=()=>{chromaStop();closeSheet();$('status').textContent='Razer Chroma off'};
  $('chdone').onclick=closeSheet;
+ const diag=()=>{const el=$('chdiag');if(!el||!$('sheet').classList.contains('open'))return clearInterval(chroma.dt);
+  el.innerHTML=`Connected: ${esc(chroma.uri||'no')}<br>SDK: ${esc(chroma.ver?JSON.stringify(chroma.ver):'?')}<br>Init: ${esc(JSON.stringify(chroma.init||{}))}<br>Keyboard: ${esc(chroma.res.keyboard??'–')} · Mouse: ${esc(chroma.res.mouse??'–')} <span style="opacity:.7">(0 = OK)</span>`};
+ clearInterval(chroma.dt);chroma.dt=setInterval(diag,500);diag();
 }
 addEventListener('pagehide',()=>{if(chroma.uri)fetch(chroma.uri,{method:'DELETE',keepalive:true}).catch(()=>{})});
 if(store.get('ll_chroma')==='1'&&/Windows/i.test(navigator.userAgent))setTimeout(chromaStart,1200);
@@ -803,7 +808,7 @@ function chCol(v,fb){const m=String(v).match(/(\d+)\D+(\d+)\D+(\d+)/);if(!m)retu
 const bgr=(c,k)=>{const f=x=>Math.max(0,Math.min(255,Math.round(x*k)));return (f(c[2])<<16)|(f(c[1])<<8)|f(c[0])};
 const mixC=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 function chSend(dev,body){if(chroma.busy[dev]||!chroma.uri)return;chroma.busy[dev]=1;
- chFetch(chroma.uri+'/'+dev,'PUT',body,2000).catch(()=>{}).finally(()=>{chroma.busy[dev]=0})}
+ chFetch(chroma.uri+'/'+dev,'PUT',body,2000).then(r=>r.json()).then(d=>{chroma.res[dev]=d?.result??JSON.stringify(d)}).catch(e=>{chroma.res[dev]='error: '+(e.name||e.message)}).finally(()=>{chroma.busy[dev]=0})}
 function chromaFrame(){
  if(!chroma.uri)return;
  const tf=performance.now(),A=chCol(css0.getPropertyValue('--a'),[255,43,214]),B=chCol(css0.getPropertyValue('--b'),[122,60,255]),W=[255,255,255];
